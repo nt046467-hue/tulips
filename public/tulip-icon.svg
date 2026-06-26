@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="100%" r="80%">
+      <stop offset="0%" stop-color="#1a0205"/>
+      <stop offset="100%" stop-color="#000000"/>
+    </radialGradient>
+    <linearGradient id="petalA" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FF7BAE"/>
+      <stop offset="55%" stop-color="#D63E78"/>
+      <stop offset="100%" stop-color="#8E1E4E"/>
+    </linearGradient>
+    <linearGradient id="petalB" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFA1C2"/>
+      <stop offset="60%" stop-color="#E85A8E"/>
+      <stop offset="100%" stop-color="#A82858"/>
+    </linearGradient>
+    <linearGradient id="stem" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#5BA14A"/>
+      <stop offset="100%" stop-color="#2F5E26"/>
+    </linearGradient>
+    <linearGradient id="leaf" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2F5E26"/>
+      <stop offset="50%" stop-color="#5BA14A"/>
+      <stop offset="100%" stop-color="#2F5E26"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Background -->
+  <rect width="64" height="64" rx="12" fill="url(#bg)"/>
+
+  <!-- Stars -->
+  <circle cx="12" cy="10" r="0.8" fill="#fff" opacity="0.7"/>
+  <circle cx="50" cy="8" r="0.6" fill="#fff" opacity="0.5"/>
+  <circle cx="54" cy="18" r="0.7" fill="#fff" opacity="0.6"/>
+  <circle cx="9" cy="22" r="0.5" fill="#fff" opacity="0.4"/>
+  <circle cx="44" cy="26" r="0.5" fill="#fff" opacity="0.4"/>
+
+  <!-- Stem -->
+  <path d="M32 34 Q31 44 32 58" stroke="url(#stem)" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+
+  <!-- Left leaf -->
+  <path d="M32 46 Q22 44 17 38 Q24 38 32 42 Z" fill="url(#leaf)"/>
+  <!-- Right leaf -->
+  <path d="M32 50 Q42 48 47 42 Q40 42 32 46 Z" fill="url(#leaf)"/>
+
+  <!-- Tulip bud — 3 visible petal segments -->
+  <!-- Back petal (center, tallest) -->
+  <path d="M32 12 Q26 14 25 24 Q25 32 32 33 Q39 32 39 24 Q39 14 32 12 Z" fill="url(#petalA)"/>
+  <!-- Left side petal -->
+  <path d="M32 16 Q24 18 23 26 Q24 33 32 33 Q28 28 28 22 Q28 18 32 16 Z" fill="url(#petalB)" opacity="0.95"/>
+  <!-- Right side petal -->
+  <path d="M32 16 Q40 18 41 26 Q40 33 32 33 Q36 28 36 22 Q36 18 32 16 Z" fill="url(#petalB)" opacity="0.85"/>
+
+  <!-- Subtle highlight on the bud -->
+  <ellipse cx="30" cy="20" rx="1.5" ry="4" fill="#FFFFFF" opacity="0.25"/>
+
+  <!-- Base sepal -->
+  <ellipse cx="32" cy="33" rx="4" ry="2" fill="#3F6E33"/>
+</svg>

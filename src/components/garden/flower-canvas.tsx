@@ -8,7 +8,8 @@ import {
 } from '@/lib/garden/flower-types';
 import {
   drawFlower,
-  drawGrassGround,
+  buildGrassLayer,
+  drawGrassLayer,
   generateGrassField,
   getScreenScale,
   type GrassBlade,
@@ -62,6 +63,12 @@ interface ShootingStar {
   length: number;
 }
 
+// How many of the most recently planted flowers stay fully "live" (animated
+// with continuous sway every frame). Older flowers get baked into a static
+// layer once they finish blooming — see the render loop below — so the
+// garden stays smooth no matter how many flowers get planted over time.
+const LIVE_FLOWER_LIMIT = 10;
+
 const PETAL_COLORS = [
   '#FFC93C',
   '#FF7BAE',
@@ -99,6 +106,9 @@ export default function FlowerCanvas({
   const burstsRef = useRef<PetalBurst[]>([]);
   const shootingStarsRef = useRef<ShootingStar[]>([]);
   const grassBladesRef = useRef<GrassBlade[]>([]);
+  const grassLayerRef = useRef<HTMLCanvasElement | null>(null);
+  const settledCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const settledIdsRef = useRef<Set<number>>(new Set());
   const nextFlowerIdRef = useRef(1);
   const lastPetalSpawnRef = useRef(0);
   const lastShootingStarRef = useRef(0);
@@ -136,7 +146,13 @@ export default function FlowerCanvas({
   const initGrass = useCallback((w: number, h: number) => {
     // Grass grows upward from the ground line (baseY).
     const baseY = h * groundRatioRef.current;
-    grassBladesRef.current = generateGrassField(w, baseY, h - baseY);
+    const blades = generateGrassField(w, baseY, h - baseY);
+    grassBladesRef.current = blades;
+    const dpr = sizeRef.current.dpr || 1;
+    const screenScale = getScreenScale(Math.min(w, h));
+    // Bake once — this used to be redrawn from scratch every frame (hundreds
+    // of gradients + a blur filter, 60x/sec), which was the main lag cause.
+    grassLayerRef.current = buildGrassLayer(w, h, baseY, blades, screenScale, dpr);
   }, []);
 
   const spawnPetalBurst = useCallback((x: number, y: number) => {
@@ -295,6 +311,18 @@ export default function FlowerCanvas({
       sizeRef.current = { w, h, dpr };
       initStars(w, h);
       initGrass(w, h);
+
+      // Recreate the settled-flowers static layer at the new size. Any
+      // previously baked flowers need to be re-baked at the new canvas size,
+      // so we just clear the "already baked" set — the render loop will
+      // re-bake them on the next frame.
+      const settled = document.createElement('canvas');
+      settled.width = canvas.width;
+      settled.height = canvas.height;
+      const sctx = settled.getContext('2d');
+      if (sctx) sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      settledCanvasRef.current = settled;
+      settledIdsRef.current = new Set();
     };
     handleResize();
     window.addEventListener('resize', handleResize);
@@ -401,8 +429,11 @@ export default function FlowerCanvas({
       ctx.fillStyle = baseGlow;
       ctx.fillRect(0, baseY - h * 0.3, w, h * 0.4);
 
-      // 4b) GRASS GROUND — soil gradient + swaying grass blades
-      drawGrassGround(ctx, w, h, baseY, grassBladesRef.current, now, screenScale);
+      // 4b) GRASS GROUND — composite the pre-baked layer (cheap) instead of
+      //     redrawing every blade + gradient + blur from scratch every frame.
+      if (grassLayerRef.current) {
+        drawGrassLayer(ctx, grassLayerRef.current, w, h, now);
+      }
 
       // 5) Floating ambient petals (drift down occasionally)
       if (
@@ -434,9 +465,41 @@ export default function FlowerCanvas({
       }
       petalsRef.current = survivingPetals;
 
-      // 6) Draw all flowers, sorted by stem length so longer (back) stems
-      //    draw first and shorter (front) ones overlap on top — gives depth.
-      const sortedFlowers = [...flowersRef.current].sort(
+      // 6) Draw flowers. An "infinite garden" means the flower list only
+      //    grows — redrawing every single flower's full gradient-heavy
+      //    bloom every frame, forever, is what made things get laggier the
+      //    longer the garden was open. Instead: once a flower has finished
+      //    growing+blooming, bake it once into a static layer and just
+      //    composite that layer (cheap) every frame. Only the most recent
+      //    flowers (which are still mid-animation, or kept live for a nice
+      //    continuous sway) pay the full per-frame draw cost.
+      const allFlowers = flowersRef.current;
+      const settledCanvas = settledCanvasRef.current;
+      if (settledCanvas && allFlowers.length > LIVE_FLOWER_LIMIT) {
+        const sctx = settledCanvas.getContext('2d');
+        const cutoffIndex = allFlowers.length - LIVE_FLOWER_LIMIT;
+        if (sctx) {
+          for (let i = 0; i < cutoffIndex; i++) {
+            const f = allFlowers[i];
+            if (settledIdsRef.current.has(f.id)) continue;
+            const finishedAt = f.plantedAt + f.stemGrowMs + f.bloomMs;
+            if (now < finishedAt + 50) continue; // still mid-animation, wait
+            // Bake at a fixed moment just after it finishes blooming, so the
+            // sway/wobble freeze at a natural-looking angle.
+            drawFlower(sctx, f, finishedAt + 400, screenScale);
+            settledIdsRef.current.add(f.id);
+          }
+        }
+      }
+      if (settledCanvas) {
+        ctx.drawImage(settledCanvas, 0, 0, w, h);
+      }
+
+      // Only fully animate flowers that haven't been baked yet (recent ones,
+      // sorted by stem length so longer (back) stems draw first and shorter
+      // (front) ones overlap on top — gives depth).
+      const liveFlowers = allFlowers.filter((f) => !settledIdsRef.current.has(f.id));
+      const sortedFlowers = [...liveFlowers].sort(
         (a, b) => b.stemLength - a.stemLength,
       );
       for (const flower of sortedFlowers) {

@@ -654,12 +654,14 @@ export function generateGrassField(
   rng: () => number = Math.random,
 ): GrassBlade[] {
   const blades: GrassBlade[] = [];
-  // Dense grass across 3 layers.
-  // Deep back gets the most blades (they're small), front gets fewer (taller).
+  // Dense grass across 3 layers, capped so very wide screens don't generate
+  // thousands of blades (this field is now baked once into an offscreen
+  // layer — see buildGrassLayer — so the cap mainly bounds bake time/memory,
+  // not per-frame cost, but keeping it sane is still good practice).
   const layerCounts = [
-    Math.floor(w / 2.8), // layer 0: deep back — many short blades
-    Math.floor(w / 3.5), // layer 1: mid
-    Math.floor(w / 5), // layer 2: front — fewer but taller
+    Math.min(220, Math.floor(w / 2.8)), // layer 0: deep back — many short blades
+    Math.min(170, Math.floor(w / 3.5)), // layer 1: mid
+    Math.min(120, Math.floor(w / 5)), // layer 2: front — fewer but taller
   ];
   const layerConfigs = [
     { heightRange: [8, 18] as const, widthRange: [1.0, 1.8] as const, sway: 1.5 },
@@ -699,22 +701,32 @@ const GRASS_COLORS = [
 ];
 
 /**
- * Draw the grassy ground: dark green→black gradient base + 3 layers of
- * tapered grass blades with staggered sway.
+ * Bake the grassy ground — dark green→black gradient base + 3 layers of
+ * tapered grass blades (with blur on the back layer) — into an offscreen
+ * canvas ONCE. This used to be redrawn from scratch every single animation
+ * frame, recreating hundreds of canvas gradients and re-applying an
+ * expensive blur filter 60 times a second, which was the main cause of lag,
+ * especially on mobile. Now it's painted once on load/resize, and every
+ * frame just composites that finished image (one drawImage call).
  */
-export function drawGrassGround(
-  ctx: CanvasRenderingContext2D,
+export function buildGrassLayer(
   w: number,
   h: number,
   baseY: number,
   blades: GrassBlade[],
-  now: number,
   screenScale: number,
-) {
+  dpr: number,
+): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.floor(w * dpr));
+  canvas.height = Math.max(1, Math.floor(h * dpr));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
   const s = Math.max(0.8, screenScale);
 
   // 1) Dark green → near-black gradient base under the grass line.
-  //    This grounds the grass against the night background (per PRD).
   const baseGrad = ctx.createLinearGradient(0, baseY - 5, 0, h);
   baseGrad.addColorStop(0, 'rgba(20, 40, 18, 0.5)');
   baseGrad.addColorStop(0.2, 'rgba(12, 28, 10, 0.8)');
@@ -731,15 +743,13 @@ export function drawGrassGround(
   ctx.fillStyle = horizonGlow;
   ctx.fillRect(0, baseY - 15, w, 35);
 
-  // 3) Draw grass blades layer by layer.
-  //    Deep back (layer 0) gets a blur filter for atmospheric depth.
+  // 3) Draw grass blades layer by layer (baked at rest — no per-frame sway;
+  //    a cheap whole-layer shear is applied at composite time instead).
   let currentLayer = -1;
   for (const blade of blades) {
-    // Apply blur when entering the deep-back layer, remove it for front layers.
     if (blade.layer !== currentLayer) {
       currentLayer = blade.layer;
       if (currentLayer === 0) {
-        ctx.save();
         ctx.filter = 'blur(2px)';
         ctx.globalAlpha = 0.7;
       } else if (currentLayer === 1) {
@@ -751,18 +761,14 @@ export function drawGrassGround(
       }
     }
 
-    const sway = Math.sin((now / 1000) * blade.swaySpeed + blade.phase) * blade.swayAmount * s;
     const colors = GRASS_COLORS[blade.colorVariant];
     const bh = blade.height * s;
     const bw = blade.baseWidth * s;
-    const tipX = blade.x + blade.lean * bh * 0.4 + sway;
+    const tipX = blade.x + blade.lean * bh * 0.4;
     const tipY = baseY - bh;
-    // Mid-point for the natural curve
-    const midX = blade.x + blade.lean * bh * 0.15 + sway * 0.5 + blade.curl * bw * 2;
+    const midX = blade.x + blade.lean * bh * 0.15 + blade.curl * bw * 2;
     const midY = baseY - bh * 0.5;
 
-    // Tapered blade: filled path from a wide base to a sharp tip.
-    // Left edge from base-left up to tip, right edge from tip down to base-right.
     const halfW = bw / 2;
     const grad = ctx.createLinearGradient(blade.x, baseY, tipX, tipY);
     grad.addColorStop(0, colors.dark);
@@ -778,7 +784,6 @@ export function drawGrassGround(
     ctx.fill();
   }
 
-  // Reset any lingering filter/alpha state
   ctx.filter = 'none';
   ctx.globalAlpha = 1;
 
@@ -788,4 +793,25 @@ export function drawGrassGround(
   anchorGrad.addColorStop(1, 'rgba(0,0,0,0.6)');
   ctx.fillStyle = anchorGrad;
   ctx.fillRect(0, h - 40, w, 40);
+
+  return canvas;
+}
+
+/**
+ * Composite the pre-baked grass layer every frame — just one drawImage call
+ * plus a very cheap whole-field shear for a subtle "breeze" feel, instead of
+ * redrawing every blade individually.
+ */
+export function drawGrassLayer(
+  ctx: CanvasRenderingContext2D,
+  layer: HTMLCanvasElement,
+  w: number,
+  h: number,
+  now: number,
+) {
+  const shear = Math.sin(now * 0.00055) * 0.012;
+  ctx.save();
+  ctx.transform(1, 0, shear, 1, 0, 0);
+  ctx.drawImage(layer, 0, 0, w, h);
+  ctx.restore();
 }
